@@ -26,7 +26,7 @@ chats = {}
 
 def get_chat(user_id: int):
     if user_id not in chats:
-        chats[user_id] = client.chats.create(model="gemini-2.5-flash")
+        chats[user_id] = client.chats.create(model="gemini-3.5-flash-lite")
     return chats[user_id]
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
