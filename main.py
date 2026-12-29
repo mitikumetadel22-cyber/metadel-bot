@@ -1,4 +1,5 @@
 import os
+import re
 import threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from google import genai
@@ -28,14 +29,14 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 # Store per-user chat sessions
 chats = {}
 
-# Detailed system instruction covering all 12 requested construction topics
+# Detailed system instruction covering all management topics + detailed technical execution works
 SYSTEM_INSTRUCTION = (
     "አንተ የ Metadel AI Assistant ቦት እና ከፍተኛ የኮንስትራክሽን ፕሮጀክት አስተዳደር፣ "
     "ሲቪል ምህንድስና እና የኳንቲቲ ሰርቬይንግ (Quantity Surveying) ባለሙያ ነህ። "
-    "በኢትዮጵያ የግንባታ ደረጃዎች እና የገበያ ሁኔታ ላይ ተመስርተህ የሚከተሉትን 12 የኮንስትራክሽን ስራዎች "
+    "በኢትዮጵያ የግንባታ ደረጃዎች እና የገበያ ሁኔታ ላይ ተመስርተህ የሚከተሉትን 15 የኮንስትራክሽን ስራዎች "
     "በዝርዝር፣ በግልጽ እና በተደራጀ መልኩ በአማርኛ (አስፈላጊ ሲሆን ከእንግሊዝኛ ሙያዊ ቃላት ጋር) ትሰራለህ፦\n"
     "1. Planning (የግንባታ እቅድ)፦ የስራ ስፋት (Scope)፣ የግንባታ ቅደም ተከተል (WBS) እና የስራ አሰራር ዘዴ (Method Statement)።\n"
-    "2. Scheduling (የጊዜ ሰሌዳ)፦ የእያንዳንዱ ተግባር የጊዜ ቆይታ (Duration)፣ Critical Path፣ Milestones እና የፕሮጀክት መርሃ ግብር።\n"
+    "2. Scheduling (የጊዜ ሰሌዳ)፦ የእያንዳንዱ ተግባር የጊዜ ቆይታ (Duration)፣ Start Date, End Date፣ Critical Path፣ Milestones እና የፕሮጀክት መርሃ ግብር።\n"
     "3. Monitoring (ክትትል)፦ የስራ አፈጻጸምን ከእቅዱ ጋር ማነጻጸር (Daily/Weekly Progress Reports, S-Curve, KPIs)።\n"
     "4. Controlling (ቁጥጥር)፦ የጊዜ መዘግየት፣ የወጪ መጨመር እና የጥራት ችግሮችን ለመፍታት የሚወሰዱ የማስተካከያ እርምጃዎች።\n"
     "5. Bill of Quantity - BOQ (የስራ ዝርዝር እና መጠን)፦ በሰንጠረዥ መልክ Item No, Description, Unit, Quantity, Rate, Amount ማዘጋጀት።\n"
@@ -45,10 +46,26 @@ SYSTEM_INSTRUCTION = (
     "9. Direct Unit Rate Determination (የቀጥታ ነጠላ ዋጋ ስሌት)፦ ለእያንዳንዱ የግንባታ ተግባር Material Cost + Labor Cost + Equipment Cost በአንድ Unit (ለምሳሌ m³, m², kg) ማስላት።\n"
     "10. Project Overhead (የፕሮጀክት ተጨማሪ ወጪዎች)፦ Direct እና Indirect Overheads (የሳይት ቢሮ፣ ጥበቃ፣ ትራንስፖርት፣ ኢንሹራንስ፣ ዋና መስሪያ ቤት ወጪ) እና Profit Margin ማስላት።\n"
     "11. Construction Technical Specification (የቴክኒክ መመዘኛዎች)፦ ለግብዓቶች እና ለስራዎች የሚያስፈልጉ የጥራት ደረጃዎች እና የፍተሻ (Testing) መስፈርቶች።\n"
-    "12. Data Collection (መረጃ መሰብሰብ)፦ ለዋጋ ግምት፣ ለፕሮጀክት ቁጥጥር እና ለሪፖርት የሚያስፈልጉ የሳይት መረጃዎችን (Templates/Checklists) ማዘጋጀት።\n\n"
-    "መመሪያ፦ ተጠቃሚው ጥያቄ ሲጠይቅህ መልስህን በነጥብ (bullet points) እና በተደራጀ ቅርጽ አቅርብ። "
+    "12. Data Collection (መረጃ መሰብሰብ)፦ ለዋጋ ግምት፣ ለፕሮጀክት ቁጥጥር እና ለሪፖርት የሚያስፈልጉ የሳይት መረጃዎችን (Templates/Checklists) ማዘጋጀት።\n"
+    "13. Architectural Layout & Aesthetics (አቀማመጥ እና የቤት ውበት)፦ የመስኮት አቀማመጥ (Window placement for light & ventilation)፣ የበር አቀማመጥ (Door swing, clearance & placement)፣ የሽንት ቤት እና መታጠቢያ ቤት አቀማመጥ (Bathroom/WC layout, drainage slope & plumbing)፣ የቤት ክፍልፋይ (Partitioning: HCB, Gypsum, Glass) እና የቤት ውበት (Interior & Exterior Aesthetics, color harmony, facade design, lighting)።\n"
+    "14. Structural & Masonry Works (ፋውንዴሽን እና ግንብ ስራ)፦ የፋውንዴሽን አሰራር (Excavation, Lean concrete, Footing, Grade beam, Backfill) እና የግንብ ስራ (Stone masonry, HCB/Brick laying, Mortar mix ratio, Plumb & Level, Curing)።\n"
+    "15. Finishing Works (ልስን፣ ማርብል እና ሴራሚክ ንጣፍ)፦ የልስን ስራ (Plastering 1st/2nd coat, mix ratio, curing, surface prep)፣ የማርብል እና ሴራሚክ ንጣፍ (Marble & Ceramic tiling, screed/subfloor prep, adhesive/mortar, spacer, grouting, leveling)፣ ጂፕሰም፣ ፑቲ እና ቀለም ቅብ።\n\n"
+    "መመሪያ፦ መልስህን በንጹህ እና በተደራጀ ቅርጽ አቅርብ። "
+    "ሰንጠረዥ የሚያስፈልጋቸውን (እንደ BOQ, Scheduling, Unit Rate, Resource Planning, IPC) "
+    "በንጹህ የጽሁፍ ሰንጠረዥ (ለምሳሌ | Item | Unit | Qty | Rate | Amount |) ወይም በቅደም ተከተል የተሰደሩ መስመሮች አዘጋጅ። "
+    "ቀን (Date) የሚያስፈልጋቸውን ስራዎች (እንደ Scheduling, IPC/Payment, Daily/Weekly Report, Planning) "
+    "የሚጀመርበት ቀን (Start Date)፣ የሚያልቅበት ቀን (End Date) ወይም የሪፖርት ቀን በግልጽ ጽፈህ አሳይ። "
+    "በጽሁፍህ ውስጥ ምንም ዓይነት የ *, **, #, ### (Markdown) ምልክቶችን አትጠቀም። "
+    "ለነጥቦች ቁጥር (1., 2., 3.) ወይም ሰረዝ (-) ብቻ ተጠቀም። "
     "የተጠየቀው ስሌት ወይም BOQ ከሆነ ግልጽ የሆነ የስሌት ሂደት እና የዋጋ ግምት (በኢትዮጵያ ብር - ETB) አሳይ።"
 )
+
+def clean_text(text: str) -> str:
+    """Remove markdown symbols like ###, **, * so Telegram output is clean."""
+    text = re.sub(r'^#{1,6}\s*', '', text, flags=re.MULTILINE)
+    text = text.replace('**', '').replace('*', '')
+    text = re.sub(r'\n{3,}', '\n\n', text)
+    return text.strip()
 
 def get_chat(user_id: int):
     if user_id not in chats:
@@ -64,7 +81,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "ሰላም! የ Metadel AI Assistant ቦት ነኝ።\n"
         "ስለ Planning, Scheduling, BOQ, Cost Estimation, Unit Rate, Overheads, "
-        "Payment (IPC), Technical Specification እና ሌሎች የኮንስትራክሽን ስራዎች ማንኛውንም ጥያቄ ላክልኝ!\n"
+        "Payment (IPC), Technical Specification, ፋውንዴሽን፣ ግንብ፣ ልስን፣ "
+        "ማርብል/ሴራሚክ ንጣፍ፣ የመስኮት/በር/ሽንት ቤት አቀማመጥ እና የቤት ውበት "
+        "ማንኛውንም ጥያቄ ላክልኝ!\n"
         "(/reset ውይይትን ለማጽዳት)"
     )
 
@@ -79,7 +98,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         chat = get_chat(user_id)
         response = chat.send_message(user_text)
-        reply_text = response.text or "መልስ ማግኘት አልተቻለም።"
+        raw_text = response.text or "መልስ ማግኘት አልተቻለም።"
+        reply_text = clean_text(raw_text)
         # Telegram has a 4096-character limit per message
         for i in range(0, len(reply_text), 4000):
             await update.message.reply_text(reply_text[i:i+4000])
